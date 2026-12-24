@@ -1,0 +1,52 @@
+name: AirPlay 2 Bridge
+slug: airplay2_bridge
+version: "2.9.1"
+description: AirPlay 2 für Music Assistant mit Geräteverwaltung und akustischer Einmessung.
+arch: [aarch64]
+startup: application
+boot: manual
+init: true
+ingress: true
+ingress_port: 18749
+panel_icon: mdi:cast-audio
+panel_title: AirPlay Bridge
+homeassistant_api: true
+host_network: true
+apparmor: true
+map:
+  - type: app_config
+    read_only: false
+options:
+  migrate_once: false
+  blockaudio: true
+  echo_homepod_mini: false
+  sendspin_entity: ""
+  buffer_correction: true
+  buffer_diagnostics: false
+  echo:
+    name: Lautsprecher 1
+    entity: ""
+    provider: ""
+    latency_ms: 0
+  radio:
+    name: Lautsprecher 2
+    entity: ""
+    provider: ""
+    latency_ms: 0
+schema:
+  migrate_once: bool?
+  blockaudio: bool?
+  echo_homepod_mini: bool?
+  sendspin_entity: str?
+  buffer_correction: bool?
+  buffer_diagnostics: bool?
+  echo:
+    name: str
+    entity: str
+    provider: str
+    latency_ms: int(-1900,2000)
+  radio:
+    name: str
+    entity: str
+    provider: str
+    latency_ms: int(-1900,2000)

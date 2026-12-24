@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>AirPlay 2 Bridge</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css?v=2.9.1">
+  <script defer src="walk.js?v=2.9.1"></script>
+  <script defer src="walk-session.js?v=2.9.1"></script>
+  <script defer src="meter.js?v=2.9.1"></script>
+  <script defer src="app.js?v=2.9.1"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="icons" aria-hidden="true">
+    <symbol viewBox="0 0 24 24" id="air"><path d="M5 17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-1"/><path d="m12 13 6 8H6z" fill="currentColor" stroke="none"/></symbol>
+    <symbol viewBox="0 0 24 24" id="add"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol viewBox="0 0 24 24" id="sliders"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+    <symbol viewBox="0 0 24 24" id="speaker"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 6h2"/><circle cx="12" cy="14" r="4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="echo"><ellipse cx="12" cy="8" rx="10" ry="4"/><path d="M2 8v8c0 2 4.5 4 10 4s10-2 10-4V8M10 16h4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="radio"><rect x="2" y="8" width="20" height="13" rx="3"/><circle cx="8.5" cy="14.5" r="3"/><path d="m4 8 15-6M15 13h3m-3 3h1"/></symbol>
+    <symbol viewBox="0 0 24 24" id="measure"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="edit"><path d="m16 4 4 4M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16z"/></symbol>
+    <symbol viewBox="0 0 24 24" id="close"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="down"><path d="m6 9 6 6 6-6"/></symbol>
+  </svg>
+
+  <main>
+    <header class="mast">
+      <span class="logo"><svg class="icon" aria-hidden="true"><use href="#air"/></svg></span>
+      <div class="grow">
+        <h1>AirPlay 2 Bridge</h1>
+        <p id="overview" class="muted" role="status">Verbindung wird hergestellt …</p>
+      </div>
+      <button id="settings" type="button" class="outline" aria-label="Einstellungen" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#sliders"/></svg><span>Einstellungen</span>
+      </button>
+    </header>
+    <aside id="offline" class="error" role="alert" hidden>
+      <span id="connection-error"></span>
+      <button id="retry" type="button" class="ghost">Erneut versuchen</button>
+    </aside>
+    <section id="native" aria-labelledby="native-title" hidden>
+      <div class="native-row">
+        <div class="grow">
+          <div class="native-title">
+            <h2 id="native-title">Direkt-Test</h2>
+            <span id="native-badge" class="badge" hidden></span>
+          </div>
+          <p id="native-help" class="hint"></p>
+        </div>
+        <div class="native-actions">
+          <button id="native-start" type="button" class="tint" disabled>Direkt-Test starten</button>
+          <button id="native-prefer" type="button" class="primary" disabled hidden>Als Standard festlegen</button>
+          <button id="native-stop" type="button" class="danger" aria-describedby="native-profile" disabled hidden>Test beenden</button>
+        </div>
+      </div>
+      <p class="hint" id="native-status" role="status" hidden></p>
+      <p class="hint" id="native-profile" hidden></p>
+      <div id="native-pairing" class="native-row" hidden>
+        <label class="field grow">Sendspin-Kopplungstoken von HassMic
+          <input id="native-token" type="password" autocomplete="off" autocapitalize="none"
+            spellcheck="false" autocorrect="off" aria-describedby="native-pair-info" disabled>
+        </label>
+        <button id="native-pair" type="button" class="primary" disabled>Echo koppeln</button>
+      </div>
+      <p id="native-pair-info" class="hint" hidden></p>
+      <p id="native-error" class="error" role="alert" hidden></p>
+    </section>
+    <div class="section-head">
+      <h2>Lautsprecher</h2>
+      <button id="new" type="button" class="primary" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#add"/></svg>Gerät hinzufügen
+      </button>
+    </div>
+    <div id="devices"></div>
+    <div class="walk-bar" id="walk-bar">
+      <div class="grow">
+        <h3>Mit dem iPad einmessen</h3>
+        <p class="hint">Vom MacBook zu jedem Lautsprecher und zurück.</p>
+      </div>
+      <button id="walk-open" type="button" class="outline" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#measure"/></svg>Rundgang
+      </button>
+    </div>
+    <p id="empty" class="notice" hidden>Füge einen Lautsprecher aus Music Assistant hinzu. Danach kannst du ihn auf dem iPhone über AirPlay auswählen.</p>
+    <section id="sendspin" aria-label="Sendspin für DigitRadio 580" hidden>
+      <header>
+        <button id="sendspin-toggle" type="button" aria-expanded="false" aria-controls="sendspin-panel">
+          <svg class="icon" aria-hidden="true"><use href="#down"/></svg>
+          <span>Sendspin · <span data-player="radio"></span></span>
+          <span class="badge" id="sendspin-badge"></span>
+        </button>
+        <button id="sendspin-stop" class="danger" type="button" hidden>Test stoppen</button>
+      </header>
+      <p class="error" id="sendspin-error" role="alert" hidden></p>
+      <div id="sendspin-panel" hidden>
+        <div>
+          <p id="sendspin-stage" role="status"></p>
+          <p class="hint">Lokaler Gastplayer in Music Assistant · „DigitRadio 580 · Sendspin Test“</p>
+          <p id="sendspin-saved" hidden></p>
+        </div>
+        <section id="sendspin-live" aria-label="Live-Abgleich für das DigitRadio" hidden>
+          <div class="sendspin-dial">
+            <button type="button" class="tint" id="sendspin-earlier" disabled>
+              <span aria-hidden="true">←</span><span id="sendspin-earlier-label">10 ms früher</span>
+            </button>
+            <div class="sendspin-value">
+              <label id="sendspin-caption" for="sendspin-target">DLNA-Vorlauf</label>
+              <output id="sendspin-target"></output>
+              <small id="sendspin-origin"></small>
+            </div>
+            <button type="button" class="tint" id="sendspin-later" disabled>
+              <span aria-hidden="true">→</span><span id="sendspin-later-label">10 ms später</span>
+            </button>
+          </div>
+          <div class="sendspin-steps">
+            <div role="group" aria-label="Schrittweite">
+              <button type="button" id="sendspin-step-1" aria-pressed="false">1 ms</button>
+              <button type="button" id="sendspin-step-5" aria-pressed="false">5 ms</button>
+              <button type="button" id="sendspin-step-10" aria-pressed="true">10 ms</button>
+            </div>
+            <button type="button" id="sendspin-reset" disabled>Zurücksetzen</button>
+          </div>
+          <p id="sendspin-feedback" role="status" hidden></p>
+          <p class="hint">Die Pfeile ändern nur den Vorlauf des Radios. Mehr Vorlauf lässt es früher spielen. Änderungen bleiben bis zum Speichern vorläufig.</p>
+        </section>
+        <div id="sendspin-save" hidden>
+          <label id="sendspin-direct-row">
+            <input id="sendspin-direct" type="checkbox" checked>
+            <span>AirPlay „<span data-player="radio"></span>“ über Sendspin wiedergeben</span>
+          </label>
+          <div class="sendspin-action">
+            <p class="hint"><span id="sendspin-group-note">Trenne den Gastplayer vor dem Aktivieren in Music Assistant von anderen Lautsprechern.</span> Nach einem Neustart verwendet die Bridge automatisch das gespeicherte Format und den Vorlauf.</p>
+            <button type="button" class="primary" id="sendspin-persist" disabled>Dauerbetrieb aktivieren</button>
+          </div>
+        </div>
+        <p id="sendspin-before">Stelle beide Lautsprecher leise, beende die Wiedergabe und starte den Test.</p>
+        <div class="sendspin-options" id="sendspin-options">
+          <label class="field">Audioformat
+            <select id="sendspin-codec">
+              <option value="l16">L16 · 48 kHz</option>
+              <option value="mp3">MP3 · 320 kbit/s</option>
+            </select>
+          </label>
+          <label class="field">DLNA-Vorlauf in ms
+            <input id="sendspin-delay" type="number" inputmode="numeric" min="0" max="3000"
+              step="1" value="400" required aria-describedby="sendspin-help">
+          </label>
+          <button type="button" class="primary" id="sendspin-start" disabled>Test starten</button>
+        </div>
+        <p class="hint" id="sendspin-help"><span id="sendspin-range">Je höher der Vorlauf (0 bis 3.000 ms), desto früher sendet die Bridge an das Radio.</span> <span id="sendspin-expiry">Der Test endet nach 60 Minuten oder beim Neustart der Bridge.</span></p>
+        <p id="sendspin-paired" class="notice" hidden>Wähle in AirPlay <strong>nur „<span data-player="echo"></span>“</strong> und bei Bedarf das MacBook. Der Live-Abgleich verschiebt beide gruppierten Lautsprecher. Die Sendspin-Pfeile verschieben nur das Radio.</p>
+        <p id="sendspin-airplay" hidden><strong>AirPlay</strong> · Wähle am iPhone „<span data-player="echo"></span>“ und „<span data-player="radio"></span>“ einzeln oder zusammen mit dem MacBook aus. Dafür brauchst du keine Gruppe. Der Zeitversatz unter „Bearbeiten“ wirkt unabhängig vom Sendspin-Vorlauf.</p>
+        <div id="sendspin-ma">
+          <p><strong>Music Assistant</strong> · Spiele direkt auf dem Gastplayer oder in einer eigenen Gruppe. Welche Geräte mitspielen, hängt von der Gruppe ab.</p>
+          <p><strong>AirPlay in der Gruppe</strong> · Gruppiere den Gastplayer mit „<span data-player="echo"></span>“ als Hauptgerät. Wähle am iPhone nur das Hauptgerät aus.</p>
+        </div>
+        <dl id="sendspin-stats" class="rows" hidden>
+          <div><dt>Sendspin-Uhr</dt><dd id="sendspin-clock"></dd></div>
+          <div id="sendspin-time"><dt>Restzeit</dt><dd id="sendspin-remaining"></dd></div>
+          <div id="sendspin-buffer-row" hidden><dt>Angeforderter Live-Puffer</dt><dd id="sendspin-buffer"></dd></div>
+          <div id="sendspin-lead-row" hidden><dt>Geplanter Servervorlauf</dt><dd id="sendspin-lead"></dd></div>
+          <div><dt>Streamstarts</dt><dd id="sendspin-started"></dd></div>
+          <div><dt>Empfangene Blöcke</dt><dd id="sendspin-received"></dd></div>
+          <div><dt>Gesendete Pakete</dt><dd id="sendspin-sent"></dd></div>
+          <div><dt>Nachgelieferte Pakete</dt><dd id="sendspin-recovered"></dd></div>
+          <div><dt>Zu spät verworfen</dt><dd id="sendspin-late"></dd></div>
+          <div><dt>Pufferüberläufe</dt><dd id="sendspin-overflow"></dd></div>
+          <div><dt>Positionswechsel am Radio</dt><dd id="sendspin-pos_changes"></dd></div>
+        </dl>
+        <p id="sendspin-lead-help" class="hint" hidden>Der Servervorlauf ist die geplante Zeit zwischen Versand und Wiedergabe. Die tatsächliche Verzögerung am Lautsprecher wird dabei nicht gemessen.</p>
+        <div class="sendspin-action" id="sendspin-end" hidden>
+          <p class="hint">Beendet die Sendspin-Ausgabe und schaltet den automatischen Start aus.</p>
+          <button type="button" class="danger" id="sendspin-disable" disabled>Dauerbetrieb beenden</button>
+        </div>
+      </div>
+    </section>
+    <footer><span id="summary"></span><span id="version"></span></footer>
+  </main>
+
+  <dialog id="listening" aria-labelledby="listen-title" aria-describedby="listen-name">
+    <div class="sheet">
+      <header class="sheet-head">
+        <div><h2 id="listen-title">Live-Abgleich</h2><p class="hint" id="listen-name"></p></div>
+        <button id="listen-close" type="button" class="icon-btn" aria-label="Schließen" autofocus>
+          <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
+        </button>
+      </header>
+      <div class="listen-preview">
+        <span id="listen-state"></span>
+        <output id="listen-value" aria-label="Zeitversatz"></output>
+        <small id="listen-base"></small>
+      </div>
+      <div class="listen-steps">
+        <button type="button" class="tint" id="earlier" aria-label="10 ms früher">
+          <span aria-hidden="true">←</span>10 ms früher
+        </button>
+        <button type="button" class="tint" id="later" aria-label="10 ms später">
+          <span aria-hidden="true">→</span>10 ms später
+        </button>
+      </div>
+      <p class="hint" id="listen-help"></p>
+      <p class="error" id="listen-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="listen-reset">Zurücksetzen</button>
+        <button type="button" class="primary" id="listen-save" hidden>Übernehmen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <template id="device">
+    <article>
+      <header class="card-head">
+        <span class="avatar"><svg class="icon" aria-hidden="true"><use href="#speaker"/></svg></span>
+        <h3 class="grow" data-key="name"></h3>
+        <span class="badge" data-key="status"></span>
+      </header>
+      <dl class="metrics">
+        <div><dt>Zeitversatz</dt><dd data-key="offset"></dd></div>
+        <div><dt>Puffer</dt><dd data-key="buffer"></dd></div>
+        <div><dt>Takt</dt><dd data-key="timing"></dd></div>
+      </dl>
+      <p class="latency-warning" data-key="warning" role="status" hidden></p>
+      <p class="route-info hint" data-key="route"></p>
+      <details>
+        <summary>Diagnose<svg class="icon" aria-hidden="true"><use href="#down"/></svg></summary>
+        <dl class="rows">
+          <div><dt>Wiedergabegerät</dt><dd data-key="entity"></dd></div>
+          <div><dt>AirPlay-Empfänger</dt><dd data-key="ready"></dd></div>
+          <div><dt>AirPlay-Stream</dt><dd data-key="stream"></dd></div>
+          <div><dt>Bei Shairport angefordert</dt><dd data-key="requested"></dd></div>
+          <div><dt>Reserve für Takt und Live-Abgleich</dt><dd data-key="reserve"></dd></div>
+          <div><dt>Zeitquelle</dt><dd data-key="clock_source"></dd></div>
+          <div><dt>Blöcke mit / ohne Zeitstempel</dt><dd data-key="records"></dd></div>
+          <div><dt>Sequenzlücken / verworfen</dt><dd data-key="damaged"></dd></div>
+          <div><dt>Übergaben über 5 ms zu spät</dt><dd data-key="scheduling"></dd></div>
+          <div><dt>Taktabweichung</dt><dd data-key="error"></dd></div>
+          <div><dt>Neu synchronisiert</dt><dd data-key="resyncs"></dd></div>
+          <div><dt>Pufferkorrekturen</dt><dd data-key="trims"></dd></div>
+          <div><dt>Gekürzt</dt><dd data-key="trimmed"></dd></div>
+          <div><dt>Lücken am Eingang</dt><dd data-key="input_gaps"></dd></div>
+          <div><dt>Längste Eingangslücke</dt><dd data-key="max_gap"></dd></div>
+          <div><dt>Lücken beim Senden</dt><dd data-key="gaps"></dd></div>
+          <div><dt>Sendefehler</dt><dd data-key="drops"></dd></div>
+        </dl>
+        <p class="hint">Die Taktabweichung beschreibt den Ton in der Bridge. Den hörbaren Versatz zum zweiten Lautsprecher kannst du einmessen.</p>
+      </details>
+      <div class="card-foot">
+        <button type="button" data-action="edit"><svg class="icon" aria-hidden="true"><use href="#edit"/></svg>Bearbeiten</button>
+        <button type="button" class="tint" data-action="meter"><svg class="icon" aria-hidden="true"><use href="#measure"/></svg>Einmessen</button>
+      </div>
+      <button type="button" class="tint" data-action="listen"><span aria-hidden="true">←</span> Live-Abgleich <span aria-hidden="true">→</span></button>
+    </article>
+  </template>
+
+  <dialog id="editor" aria-labelledby="modal-title">
+    <form class="sheet" id="changes">
+      <header class="sheet-head">
+        <h2 id="modal-title"></h2>
+        <button class="icon-btn" type="button" aria-label="Schließen" data-dismiss>
+          <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
+        </button>
+      </header>
+      <section id="fields">
+        <p class="notice" id="apple-note" hidden>Apple-Geräte mit eigenem AirPlay kannst du direkt auf dem iPhone auswählen. Dafür brauchst du keine zusätzliche Bridge.</p>
+        <label id="player-row" class="field">Gerät in Music Assistant<select id="player" required></select></label>
+        <p class="hint" id="no-player" hidden>Zurzeit ist kein weiterer Lautsprecher erreichbar. Schalte ihn ein und richte ihn bei Bedarf in Music Assistant ein. Die Liste aktualisiert sich automatisch.</p>
+        <p class="hint" id="existing-player"></p>
+        <label class="field" id="name-row">Name in AirPlay<input id="name" autocomplete="off" required maxlength="35" placeholder="z. B. Küche"></label>
+        <div class="field" id="latency-row">
+          <label for="latency">Zeitversatz in Millisekunden</label>
+          <input id="latency" type="number" step="1" min="-1900" max="2000" required aria-describedby="latency-help latency-caution">
+          <div class="steps">
+            <button type="button" data-step="-20">−20</button><button type="button" data-step="-5">−5</button>
+            <button type="button" data-step="5">+5</button><button type="button" data-step="20">+20</button>
+          </div>
+          <p id="latency-help" class="hint">Negative Werte spielen früher, positive später. Möglich sind −1.900 bis +2.000 ms.</p>
+          <p id="latency-caution" class="latency-warning" role="status" hidden>Bei Werten unter −900 ms kann Shairport den Zeitversatz im Echtzeitmodus ignorieren. Probiere zunächst −550 ms.</p>
+        </div>
+        <button type="button" class="ghost danger" id="remove">Aus Bridge entfernen</button>
+      </section>
+      <section id="preferences" hidden>
+        <label class="toggle">
+          <span>Automatische Zeitkorrektur<small>Die Bridge gleicht langsame Abweichungen im Takt aus.</small></span>
+          <input type="checkbox" role="switch" id="adaptive_timing">
+        </label>
+        <label class="toggle">
+          <span>Pufferkorrektur<small>Bei anhaltendem Rückstau überspringt die Bridge kurze Tonabschnitte.</small></span>
+          <input type="checkbox" role="switch" id="buffer_correction">
+        </label>
+        <label class="toggle">
+          <span>Erweiterte Diagnose<small>Zusätzliche Messwerte im App-Protokoll helfen bei der Fehlersuche.</small></span>
+          <input type="checkbox" role="switch" id="buffer_diagnostics">
+        </label>
+      </section>
+      <p id="confirm-text" hidden></p>
+      <p id="blocked" class="notice" role="status" hidden></p>
+      <p id="request-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" data-dismiss>Abbrechen</button>
+        <button type="submit" class="primary" id="save">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+  <p id="toast" role="status" hidden></p>
+</body>
+</html>
