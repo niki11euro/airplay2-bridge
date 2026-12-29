@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.9.2
+
+- Mit `echo_enabled` lässt sich der erste AirPlay-Eingang deaktivieren. Die Standardkonfiguration bleibt bei zwei Eingängen.
+- Das Radio startet auch ohne Echo-Kopplung direkt über Sendspin und DLNA. Bei passenden Geräteprofilen bleiben Format und Vorlauf erhalten.
+- Die Oberfläche zeigt im Einzelbetrieb nur die aktiven Eingänge und die dazu passenden Bedienelemente.
+
 ## 2.9.1
 
 - Erste Ausgabe als App-Repository für Home Assistant auf ARM64.

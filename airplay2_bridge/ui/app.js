@@ -18,6 +18,8 @@
   let nativeRequest = '', nativeError = '';
   const nativeActive = () => state?.native?.active === true;
   const nativePreferred = () => state?.native?.preferred === true;
+  const echoEnabled = () => state?.native?.echo_enabled ??
+    (!state?.devices?.length || state.devices.some(d => d.id === 'echo'));
   const playerName = key => state?.devices.find(d => d.id === key)?.name ||
     (key === 'echo' ? 'Lautsprecher 1' : 'Lautsprecher 2');
   const nativeLocked = () => nativeActive() || !!nativeRequest || !!state?.native?.busy;
@@ -498,9 +500,11 @@
     spinDirect.disabled = permanent || !!spinRequest;
     byId('sendspin-end').hidden = !permanent;
     spinDisable.textContent = spinRequest?.action === 'disable' ? 'Wird beendet …' : 'Dauerbetrieb beenden';
-    byId('sendspin-paired').hidden = !test.paired;
-    byId('sendspin-airplay').hidden = !!test.paired || !(permanent && test.direct);
-    byId('sendspin-ma').hidden = !!test.paired || (permanent && test.direct);
+    const paired = echoEnabled() && !!test.paired;
+    byId('sendspin-paired').hidden = !paired;
+    byId('sendspin-echo').hidden = byId('sendspin-group').hidden = !echoEnabled();
+    byId('sendspin-airplay').hidden = paired || !(permanent && test.direct);
+    byId('sendspin-ma').hidden = paired || (permanent && test.direct);
     byId('sendspin-expiry').hidden = byId('sendspin-time').hidden = permanent;
     byId('sendspin-help').hidden = permanent && spinLive.hidden;
     spinRange.textContent = spinLive.hidden ? idleRange :
@@ -588,7 +592,7 @@
     if (playing()) return false;
     if (action === 'pair') {
       const length = nativeToken.value.trim().length;
-      return !!n.needs_pairing && securePairing() && length > 0 && length <= 512;
+      return echoEnabled() && !!n.needs_pairing && securePairing() && length > 0 && length <= 512;
     }
     if (action === 'stop') return nativeActive() || nativePreferred();
     return action === 'start' && !nativeActive() && n.available === true;
@@ -598,10 +602,11 @@
     const n = state?.native, active = nativeActive(), preferred = nativePreferred();
     const section = byId('native');
     section.hidden = !n;
-    const pairing = !!n?.needs_pairing && !!securePairing();
+    const needsPairing = echoEnabled() && !!n?.needs_pairing;
+    const pairing = needsPairing && !!securePairing();
     if (!pairing || offline || nativeRequest) nativeToken.value = '';
     if (!n) return;
-    const echo = playerName('echo'), radio = playerName('radio');
+    const echo = echoEnabled() ? playerName('echo') : '', radio = playerName('radio');
     section.dataset.active = String(active);
     byId('native-title').textContent = !preferred ? 'Direkt-Test' : active ? 'Sendspin direkt' : 'Music Assistant';
     const badge = byId('native-badge');
@@ -610,7 +615,7 @@
     badge.dataset.state = offline || n.busy || !active ? 'warn' : preferred ? 'ok' : 'live';
     badge.textContent = offline ? 'Unklar' : n.busy ? 'Bitte warten' :
       preferred ? (active ? 'Dauerbetrieb' : 'Rückweg aktiv') :
-      !active ? n.needs_pairing ? 'Kopplung nötig' : 'Nicht verfügbar' :
+      !active ? needsPairing ? 'Kopplung nötig' : 'Nicht verfügbar' :
       seconds ? 'Noch ' + Math.ceil(seconds / 60) + ' min' : 'Endet im Leerlauf';
     const start = byId('native-start'), stop = byId('native-stop'), prefer = byId('native-prefer');
     start.hidden = active;
@@ -624,26 +629,32 @@
     stop.textContent = nativeRequest === 'stop' ? 'Wird beendet …' : !preferred ? 'Test beenden' :
       active ? 'Zu Music Assistant wechseln' : 'Automatischen Start deaktivieren';
     const help = byId('native-help');
-    if (preferred) {
+    if (!echo && preferred) {
+      help.textContent = active
+        ? 'Wähle „' + radio + '“ in AirPlay aus. Die Bridge sendet den Ton über DLNA an das Radio. Der Live-Abgleich gilt nur als Vorschau.'
+        : 'Sobald das Radio frei ist, startet die Bridge automatisch wieder mit Sendspin direkt.';
+    } else if (preferred) {
       help.textContent = active
         ? 'Beide Lautsprecher haben in AirPlay getrennte Lautstärken. Der Live-Abgleich gilt nur als Vorschau.'
         : 'Sobald beide Lautsprecher frei sind, startet die Bridge automatisch wieder mit Sendspin direkt.';
     } else if (active) {
-      help.textContent = 'Wähle beide Lautsprecher einzeln am iPhone aus. Vergleiche beide mit dem MacBook. Der Live-Abgleich ist vorübergehend.' +
+      help.textContent = (echo ? 'Wähle beide Lautsprecher einzeln am iPhone aus. Vergleiche beide mit dem MacBook.' :
+        'Wähle „' + radio + '“ in AirPlay aus und vergleiche es mit dem MacBook.') +
+        ' Der Live-Abgleich ist vorübergehend.' +
         (prefer.hidden ? '' : ' Du kannst den Direktbetrieb ohne Unterbrechung als Standard für künftige Starts festlegen.');
     } else {
-      help.textContent = 'Beide Lautsprecher ohne Music Assistant testen. Nach 60 Minuten wechselt die Bridge im nächsten Leerlauf zurück. Ein Neustart beendet den Test sofort.';
+      help.textContent = (echo ? 'Beide Lautsprecher' : 'Das Radio') + ' ohne Music Assistant testen. Nach 60 Minuten wechselt die Bridge im nächsten Leerlauf zurück. Ein Neustart beendet den Test sofort.';
     }
     const profile = byId('native-profile');
     profile.hidden = !preferred && !active;
     const offsets = n.ma_offsets;
-    const values = Number.isInteger(offsets?.echo) && Number.isInteger(offsets?.radio)
-      ? ' · ' + echo + ' ' + units(offsets.echo, true) + ' · ' + radio + ' ' + units(offsets.radio, true) : '';
+    const values = (echo && Number.isInteger(offsets?.echo) ? ' · ' + echo + ' ' + units(offsets.echo, true) : '') +
+      (Number.isInteger(offsets?.radio) ? ' · ' + radio + ' ' + units(offsets.radio, true) : '');
     profile.textContent = (active && preferred ? 'Ein Wechsel deaktiviert den automatischen Direktstart. ' : '') +
       (active ? 'Bei Music Assistant gilt wieder das gespeicherte Profil' : 'Gespeichertes Music-Assistant-Profil') + values;
     const status = byId('native-status');
     const message = [
-      active && n.echo && echo + ' · ' + n.echo,
+      active && echo && n.echo && echo + ' · ' + n.echo,
       active && n.radio && radio + ' · ' + n.radio,
       playing() && (preferred ? 'Zum Wechseln AirPlay stoppen.' :
         active ? 'Zum Beenden AirPlay stoppen.' : 'Zum Starten AirPlay stoppen.')
@@ -653,9 +664,10 @@
     byId('native-pairing').hidden = !pairing;
     nativeToken.disabled = !pairing || offline || !!nativeRequest || n.busy || state.busy || playing();
     const info = byId('native-pair-info');
-    info.hidden = !n.needs_pairing;
-    info.textContent = !pairing ? 'Öffne Home Assistant über HTTPS, um den Echo mit der Bridge zu koppeln.' :
+    info.hidden = !needsPairing;
+    info.textContent = !needsPairing ? '' : !pairing ? 'Öffne Home Assistant über HTTPS, um den Echo mit der Bridge zu koppeln.' :
       nativeToken.value.trim().length > 512 ? 'Das Token ist zu lang.' : 'Das Panel speichert das Token nicht.';
+    byId('native-pair').hidden = !pairing;
     byId('native-pair').disabled = !canSwitch('pair');
     byId('native-pair').textContent = nativeRequest === 'pair' ? 'Koppelt …' : 'Echo koppeln';
     const error = byId('native-error');
@@ -743,7 +755,7 @@
       if (hasTune(current) && next.sendspin?.active && current.session === next.sendspin.session &&
           next.sendspin.seq < current.seq) next.sendspin = current;
       if (state && (nativeActive() !== !!next.native?.active || nativePreferred() !== !!next.native?.preferred || state.revision !== next.revision ||
-          state.native?.needs_pairing !== next.native?.needs_pairing)) {
+          state.native?.needs_pairing !== next.native?.needs_pairing || echoEnabled() !== (next.native?.echo_enabled !== false))) {
         nativeToken.value = '';
         nativeError = '';
         if (nativeActive() !== !!next.native?.active) document.querySelector('dialog[open]')?.close();

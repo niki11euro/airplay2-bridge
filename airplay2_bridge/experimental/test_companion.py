@@ -59,6 +59,18 @@ class Trial(unittest.IsolatedAsyncioTestCase):
             self.rooms[key].state="idle"
         self.assertFalse(t.folder.exists())
 
+    def test_radio_only_needs_no_echo_but_still_checks_busy_renderer(self):
+        del self.rooms["echo"]
+        test = Companion(SimpleNamespace(rooms=self.rooms), LOCAL, self.test.folder,
+                         renderer_entity=ENTITY, echo_enabled=False)
+        with patch.object(test, "_begin") as begin:
+            test.start("l16", 400)
+            begin.assert_called_once_with("l16", 400)
+            self.rooms["radio"].wanted = True
+            with self.assertRaises(ValueError):
+                test.start("l16", 400)
+            begin.assert_called_once()
+
     def fake_session(self, base):
         """Exercise the real start checks and revision guards without discovery."""
         t=self.test

@@ -149,8 +149,10 @@ def _write_profile(folder, profile):
 
 
 class Companion:
-    def __init__(self, runtime, bind, folder=Path("/data/sendspin-test"), *, renderer_entity=None):
+    def __init__(self, runtime, bind, folder=Path("/data/sendspin-test"), *, renderer_entity=None,
+                 echo_enabled=True):
         self.runtime, self.bind, self.folder = runtime, bind, folder
+        self.echo_enabled = echo_enabled
         self.task = self.client = self.relay = None
         self.end = asyncio.Event()
         self._lost = asyncio.Event()
@@ -275,6 +277,8 @@ class Companion:
                 stage = "Sendspin gleicht die Uhr ab …"
             elif output is None and self.direct:
                 stage = "DigitRadio ist über Sendspin bereit."
+            elif output is None and not self.echo_enabled:
+                stage = "Bereit. In Music Assistant den Radioplayer auswählen und Musik abspielen."
             elif output is None:
                 stage = ("Bereit. In Music Assistant eine Gruppe starten oder den "
                          "Testplayer mit dem Echo gruppieren und Musik abspielen.")
@@ -283,7 +287,7 @@ class Companion:
             elif output.first:
                 stage = "DigitRadio öffnet den Stream …"
             else:
-                stage = ("DigitRadio ruft Audio ab." if self.persistent else
+                stage = ("DigitRadio ruft Audio ab." if self.persistent or not self.echo_enabled else
                          "DigitRadio ruft Audio ab. Bitte beide Lautsprecher vergleichen.")
         applied = self.base_ms + self.relay.applied_trim_ms if self.relay else self.delay_ms
         return dict(active=self.active, stage=stage, codec=self.codec, delay_ms=self.delay_ms,
@@ -302,11 +306,11 @@ class Companion:
             raise ValueError("Ein Sendspin-Test läuft bereits.")
         if codec not in ("l16", "mp3") or type(delay) is not int or not 0 <= delay <= 3000:
             raise ValueError("Bitte Format und Vorlauf von 0 bis 3000 ms prüfen.")
-        for key in ("echo", "radio"):
+        for key in (("echo", "radio") if self.echo_enabled else ("radio",)):
             room = self.runtime.rooms.get(key)
             if (not room or room.closing or room.wanted or room.rx.active
                     or room.state not in ("idle", "off", "standby")):
-                raise ValueError("Bitte zuerst beide Wiedergaben beenden und auf Bereitschaft warten.")
+                raise ValueError("Bitte zuerst die Wiedergabe beenden und auf Bereitschaft warten.")
         if self.renderer_entity != self._physical():
             raise ValueError("Das konfigurierte Radio hat sich geändert.")
         self._begin(codec, delay)

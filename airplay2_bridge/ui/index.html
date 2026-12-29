@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="light dark">
   <title>AirPlay 2 Bridge</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=2.9.1">
-  <script defer src="walk.js?v=2.9.1"></script>
-  <script defer src="walk-session.js?v=2.9.1"></script>
-  <script defer src="meter.js?v=2.9.1"></script>
-  <script defer src="app.js?v=2.9.1"></script>
+  <link rel="stylesheet" href="style.css?v=2.9.2">
+  <script defer src="walk.js?v=2.9.2"></script>
+  <script defer src="walk-session.js?v=2.9.2"></script>
+  <script defer src="meter.js?v=2.9.2"></script>
+  <script defer src="app.js?v=2.9.2"></script>
 </head>
 <body>
   <svg width="0" height="0" class="icons" aria-hidden="true">
@@ -136,7 +136,7 @@
             <button type="button" class="primary" id="sendspin-persist" disabled>Dauerbetrieb aktivieren</button>
           </div>
         </div>
-        <p id="sendspin-before">Stelle beide Lautsprecher leise, beende die Wiedergabe und starte den Test.</p>
+        <p id="sendspin-before">Stelle die Lautstärke niedrig ein, beende die Wiedergabe und starte den Test.</p>
         <div class="sendspin-options" id="sendspin-options">
           <label class="field">Audioformat
             <select id="sendspin-codec">
@@ -152,10 +152,10 @@
         </div>
         <p class="hint" id="sendspin-help"><span id="sendspin-range">Je höher der Vorlauf (0 bis 3.000 ms), desto früher sendet die Bridge an das Radio.</span> <span id="sendspin-expiry">Der Test endet nach 60 Minuten oder beim Neustart der Bridge.</span></p>
         <p id="sendspin-paired" class="notice" hidden>Wähle in AirPlay <strong>nur „<span data-player="echo"></span>“</strong> und bei Bedarf das MacBook. Der Live-Abgleich verschiebt beide gruppierten Lautsprecher. Die Sendspin-Pfeile verschieben nur das Radio.</p>
-        <p id="sendspin-airplay" hidden><strong>AirPlay</strong> · Wähle am iPhone „<span data-player="echo"></span>“ und „<span data-player="radio"></span>“ einzeln oder zusammen mit dem MacBook aus. Dafür brauchst du keine Gruppe. Der Zeitversatz unter „Bearbeiten“ wirkt unabhängig vom Sendspin-Vorlauf.</p>
+        <p id="sendspin-airplay" hidden><strong>AirPlay</strong> · Wähle am iPhone <span id="sendspin-echo">„<span data-player="echo"></span>“ und </span>„<span data-player="radio"></span>“ einzeln oder zusammen mit dem MacBook aus. Dafür brauchst du keine Gruppe. Der Zeitversatz unter „Bearbeiten“ wirkt unabhängig vom Sendspin-Vorlauf.</p>
         <div id="sendspin-ma">
           <p><strong>Music Assistant</strong> · Spiele direkt auf dem Gastplayer oder in einer eigenen Gruppe. Welche Geräte mitspielen, hängt von der Gruppe ab.</p>
-          <p><strong>AirPlay in der Gruppe</strong> · Gruppiere den Gastplayer mit „<span data-player="echo"></span>“ als Hauptgerät. Wähle am iPhone nur das Hauptgerät aus.</p>
+          <p id="sendspin-group"><strong>AirPlay in der Gruppe</strong> · Gruppiere den Gastplayer mit „<span data-player="echo"></span>“ als Hauptgerät. Wähle am iPhone nur das Hauptgerät aus.</p>
         </div>
         <dl id="sendspin-stats" class="rows" hidden>
           <div><dt>Sendspin-Uhr</dt><dd id="sendspin-clock"></dd></div>
@@ -245,7 +245,7 @@
           <div><dt>Lücken beim Senden</dt><dd data-key="gaps"></dd></div>
           <div><dt>Sendefehler</dt><dd data-key="drops"></dd></div>
         </dl>
-        <p class="hint">Die Taktabweichung beschreibt den Ton in der Bridge. Den hörbaren Versatz zum zweiten Lautsprecher kannst du einmessen.</p>
+        <p class="hint">Die Taktabweichung beschreibt den Ton in der Bridge. Den hörbaren Versatz zur Referenz kannst du einmessen.</p>
       </details>
       <div class="card-foot">
         <button type="button" data-action="edit"><svg class="icon" aria-hidden="true"><use href="#edit"/></svg>Bearbeiten</button>

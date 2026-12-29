@@ -1,6 +1,6 @@
 # AirPlay 2 Bridge für Home Assistant
 
-Die App macht zwei vorhandene Audioausgänge als getrennte AirPlay-Ziele sichtbar. Die Lautstärke lässt sich pro Ziel steuern. Ein kompatibler Sendspin-Player und ein DLNA-Radio können nach lokaler Kopplung direkt von der Bridge versorgt werden. Die App unterstützt auch einen Weg über Music Assistant und VBAN. Native AirPlay-Geräte lassen sich am Sender separat dazuwählen.
+Die App macht vorhandene Audioausgänge als getrennte AirPlay-Ziele sichtbar. Bei einem Lautsprecher mit eigenem AirPlay-Empfang kannst du den ersten Eingang abschalten und das Radio allein über die Bridge nutzen. Die Lautstärke lässt sich pro Ziel steuern. Ein kompatibler Sendspin-Player und ein DLNA-Radio können nach lokaler Kopplung direkt von der Bridge versorgt werden. Die App unterstützt auch einen Weg über Music Assistant und VBAN. Native AirPlay-Geräte lassen sich am Sender separat dazuwählen.
 
 **Voraussetzungen** sind Home Assistant mit Supervisor auf ARM64, ein lokales Netzwerk mit Multicast und die in der [Einrichtung](airplay2_bridge/DOCS.md) beschriebenen Geräte und Quellen. Bitte vor der Installation die Einschränkungen beim Koppeln prüfen. Das Projekt ist eine unabhängige Entwicklung.
 

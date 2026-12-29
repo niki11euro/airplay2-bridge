@@ -17,7 +17,7 @@ from directnetwork import ANY, LOOPBACK, lan_address, supervisor_network
 from receiver import NQPTP, Receiver
 from blockclock import BlockClock
 from vban import Output
-from panel import Store, Panel, Problem, PROBES
+from panel import Store, Panel, Problem, PROBES, enabled_inputs
 from timeline import Timeline, RESERVE_MS, AuditionDelay, RATE
 from livestream import LiveServer, LocalOutput
 
@@ -44,17 +44,18 @@ def timing_reserves(offset_ms, adaptive):
 
 def settings():
     opts = json.loads(Path("/data/options.json").read_text())
-    for key in ENDPOINTS:
+    inputs = enabled_inputs(opts)
+    for key in inputs:
         v = opts[key]
         if not (re.fullmatch(r"media_player\.[a-z0-9_]+", v["entity"])
                 and re.fullmatch(r"vban_receiver--[a-zA-Z0-9_-]+", v["provider"])
                 and re.fullmatch(r"[\w -]{1,35}", v["name"])
                 and -1900 <= v["latency_ms"] <= 2000):
             raise ValueError(f"Check the app settings for {key}")
-    if any(opts["echo"][k] == opts["radio"][k] for k in ("entity", "provider", "name")):
+    if "echo" in inputs and any(opts["echo"][k] == opts["radio"][k] for k in ("entity", "provider", "name")):
         raise ValueError("The two receivers require different names, players and sources")
     virtual = opts.get("sendspin_entity") or SENDSPIN_ENTITY
-    if virtual in {opts[key]["entity"] for key in ENDPOINTS}:
+    if virtual in {opts[key]["entity"] for key in inputs}:
         raise ValueError("The virtual output must be separate from both base players")
     return opts
 
@@ -620,7 +621,7 @@ class Room:
 
 
 def advertised_models(options):
-    if options.get("echo_homepod_mini") is True:
+    if "echo" in enabled_inputs(options) and options.get("echo_homepod_mini") is True:
         return {ENDPOINTS["echo"][0]: "AudioAccessory5,1"}
     return {}
 
@@ -770,7 +771,8 @@ async def operate(stop, token, options):
         runtime = Runtime(home,adv,live,blockaudio=options.get("blockaudio", True))
         try:
             from experimental.companion import Companion
-            runtime.companion = Companion(runtime, ip, renderer_entity=store.devices["radio"]["entity"])
+            runtime.companion = Companion(runtime, ip, renderer_entity=store.devices["radio"]["entity"],
+                                          echo_enabled="echo" in store.devices)
         except Exception as exc:
             LOG.warning("Optional Sendspin output unavailable (%s)", type(exc).__name__)
         if runtime.companion and runtime.blockaudio:

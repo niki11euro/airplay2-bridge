@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const ui = name => readFileSync(join(__dirname, '../ui', name), 'utf8');
 
 async function setup({protocol = 'https:', secure = true, reply, native, devices = []} = {}) {
-  const nodes = {}, posts = [];
+  const nodes = {}, posts = [], cards = [];
   for (const [tag, id] of ui('index.html').matchAll(/<[^<>]+\bid="([^"]+)"[^>]*>/g)) {
     nodes[id] = {
       hidden: /\bhidden\b/.test(tag), disabled: /\bdisabled\b/.test(tag), dataset: {}, value: '',
@@ -17,14 +17,16 @@ async function setup({protocol = 'https:', secure = true, reply, native, devices
     };
   }
   nodes.device.content = {firstElementChild: {cloneNode() {
+    const buttons = {};
     return {
-      querySelector() { return {addEventListener() {}, setAttribute() {}}; },
+      remove() { cards.splice(cards.indexOf(this), 1); },
+      querySelector(selector) { return buttons[selector] ??= {addEventListener() {}, setAttribute() {}}; },
       querySelectorAll() {
         return Array.from(ui('index.html').matchAll(/data-key="([^"]+)"/g), ([,key]) => ({dataset: {key}}));
       }
     };
   }}};
-  nodes.devices.append = () => {};
+  nodes.devices.append = card => cards.push(card);
   const status = {revision: 7, devices, players: [], settings: {}, sendspin: {active: false}, native};
   const document = {getElementById: id => nodes[id], querySelector() { return null; },
     addEventListener(event, fn) { this[event] = fn; }};
@@ -37,7 +39,7 @@ async function setup({protocol = 'https:', secure = true, reply, native, devices
   vm.runInNewContext(ui('app.js'), {document, fetch, location: {protocol}, isSecureContext: secure,
     AbortController, setTimeout() {}, clearTimeout() {}});
   await new Promise(resolve => setImmediate(resolve));
-  return {status, posts, nodes, document, refresh: nodes.retry.click};
+  return {status, posts, nodes, cards, document, refresh: nodes.retry.click};
 }
 
 test('No automatic switch, idle guards, revision and restoration of controls', async () => {
@@ -65,6 +67,12 @@ test('No automatic switch, idle guards, revision and restoration of controls', a
   await nodes['native-stop'].click();
   assert.deepEqual(posts.map(p => p.body), [{action: 'start', revision: 7}, {action: 'stop', revision: 8}]);
   for (const id of ['new', 'settings', 'walk-bar', 'sendspin']) assert.ok(!nodes[id].hidden);
+});
+
+test('Radio-only fallback without direct mode hides Echo instructions', async () => {
+  const {nodes} = await setup({native: null, devices: [{id: 'radio', name: 'Radio', active: false, latency_ms: 0}]});
+  assert.ok(nodes.native.hidden);
+  assert.ok(nodes['sendspin-echo'].hidden && nodes['sendspin-group'].hidden);
 });
 
 test('Pairing requires both HTTPS and a secure context, even with a forced click', async () => {
@@ -170,4 +178,57 @@ test('Pairing is opt-in. Clear the input on hide and submit, never reflect a rej
   status.native.needs_pairing = false;
   await refresh();
   assert.ok(nodes['native-pairing'].hidden);
+});
+
+test('Radio only: show the DLNA route and the stored radio offset, never offer pairing', async () => {
+  const {nodes, posts, cards, status, refresh} = await setup({
+    native: {echo_enabled: false, active: true, preferred: true, radio: 'Bereit über DLNA',
+      ma_offsets: {radio: -428}, echo: 'Verbindung getrennt', needs_pairing: true},
+    devices: [{id: 'radio', name: 'Test B', online: true, ready: true, listen_reserve: 200}]
+  });
+  assert.equal(nodes.overview.textContent, '1 Gerät · 0 aktiv');
+  assert.equal(nodes['native-status'].textContent, 'Test B · Bereit über DLNA');
+  assert.match(nodes['native-help'].textContent, /Test B.*DLNA/);
+  assert.match(nodes['native-profile'].textContent, /Test B −428 ms/);
+  assert.ok(nodes['native-error'].hidden && nodes['native-pairing'].hidden && nodes['native-pair-info'].hidden);
+  assert.ok(nodes['native-pair'].hidden && nodes['native-pair'].disabled && nodes['native-token'].disabled);
+  assert.equal(cards[0].querySelector('[data-action="listen"]').disabled, false);
+  nodes['native-token'].value = 'discard';
+  await nodes['native-pair'].click();
+  assert.deepEqual(posts, []);
+  for (const [active, preferred] of [[false, true], [false, false], [true, false]]) {
+    Object.assign(status.native, {active, preferred, available: true, remaining_s: 500});
+    await refresh();
+    assert.equal(nodes['native-token'].value, '');
+    for (const field of ['help', 'badge', 'status', 'profile']) {
+      assert.doesNotMatch(nodes['native-' + field].textContent, /beide|echo|Lautsprecher 1|Kopplung|getrennt/i);
+    }
+  }
+});
+
+test('Removing the Echo drops its card and group hints and keeps radio measurement in Music Assistant', async () => {
+  const {nodes, cards, status, refresh} = await setup({
+    native: {active: false, echo_enabled: true, needs_pairing: true},
+    devices: [{id: 'echo', name: 'Test A'}, {id: 'radio', name: 'Test B', online: true, ready: true}]
+  });
+  const radioCard = cards[1];
+  nodes['native-token'].value = 'discard';
+  status.devices.shift();
+  status.native.echo_enabled = false;
+  status.sendspin = {active: true, persistent: true, paired: true, direct: true};
+  await refresh();
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0], radioCard);
+  const meter = radioCard.querySelector('[data-action="meter"]');
+  assert.ok(!meter.disabled && !meter.hidden && !nodes['walk-bar'].hidden && !nodes['walk-open'].disabled);
+  assert.equal(nodes['native-token'].value, '');
+  assert.ok(nodes['native-pairing'].hidden && nodes['native-pair'].hidden);
+  assert.ok(nodes['sendspin-paired'].hidden && nodes['sendspin-echo'].hidden && !nodes['sendspin-airplay'].hidden);
+  status.sendspin.direct = false;
+  await refresh();
+  assert.ok(nodes['sendspin-group'].hidden && !nodes['sendspin-ma'].hidden);
+  status.native.echo_enabled = true;
+  status.devices.push({id: 'echo', name: 'Test A'});
+  await refresh();
+  assert.ok(!nodes['native-pairing'].hidden && !nodes['sendspin-paired'].hidden && cards.length === 2);
 });

@@ -13,7 +13,7 @@ from aiohttp import web, ClientSession, ClientTimeout
 from controls import SENDSPIN_ENTITY
 
 LOG = logging.getLogger("bridge.ui")
-VERSION = "2.9.1"
+VERSION = "2.9.2"
 AUDITION_TTL = 30 * 60
 # Temporary PCM delay -> maximum absolute residual for a regular match.
 # Applying a correction still requires the separate fine-adjustment checks.
@@ -33,6 +33,13 @@ CATALOG = """{%- set ns = namespace(result=[]) -%}
 {%- endif -%}
 {%- endfor -%}
 {{ ns.result | to_json }}"""
+
+
+def enabled_inputs(options):
+    enabled = options.get("echo_enabled", True)
+    if type(enabled) is not bool:
+        raise ValueError("Check echo_enabled")
+    return BASE_KEYS if enabled else ("radio",)
 
 
 class Problem(Exception):
@@ -74,7 +81,8 @@ class Store:
                      for k in BASE_KEYS}
         self.revision = 0
         self.baseline_changed = False
-        self.devices = {k:dict(options[k]) for k in BASE_KEYS}
+        self.devices = {k:dict(options[k]) for k in enabled_inputs(options)}
+        self.inactive = {}
         self.settings = dict(self.defaults)
         if path.is_file():
             saved = json.loads(path.read_text())
@@ -84,9 +92,13 @@ class Store:
             # A change in the Supervisor form supersedes an older UI override.
             for k, cfg in saved["devices"].items():
                 if k in BASE_KEYS:
+                    target = self.devices.get(k)
+                    if target is None:
+                        # Keep just the UI overrides for a reversible opt-out.
+                        target = self.inactive[k] = dict(self.base[k])
                     for field in ("name","latency_ms"):
                         if saved["base"][k][field] == self.base[k][field]:
-                            self.devices[k][field] = cfg[field]
+                            target[field] = cfg[field]
                 else:
                     self.devices[k] = cfg
             for k in FLAGS:
@@ -100,6 +112,7 @@ class Store:
         # Never copy administrative credentials or provider settings to the UI store.
         clean = {k:({f:d[f] for f in ("name","latency_ms")} if k in BASE_KEYS else d)
                  for k,d in devices.items()}
+        clean.update(self.inactive)
         state = dict(revision=self.revision+1,devices=clean,settings=flags,
                      base=self.base,defaults=self.defaults)
         temp = self.path.with_suffix(".tmp")

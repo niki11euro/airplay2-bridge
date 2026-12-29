@@ -2,14 +2,22 @@
 
 ## 1. Voraussetzungen prüfen
 
-- Die App ist für **Home Assistant OS auf ARM64** ausgelegt. Music Assistant läuft als eigene App auf demselben Host. Die Home-Assistant-Integration von Music Assistant muss die beiden gewünschten Player als Medienplayer bereitstellen.
+- Die App ist für **Home Assistant OS auf ARM64** ausgelegt. Music Assistant läuft als eigene App auf demselben Host. Die Home-Assistant-Integration von Music Assistant muss die gewünschten Player als Medienplayer bereitstellen.
 - Die Bridge benötigt das Host-Netzwerk, Zugriff auf die Home-Assistant-API und eine eindeutige lokale Supervisor-Netzbrücke. Die Bedienoberfläche ist über Home Assistant Ingress erreichbar.
 - Sender, Empfänger und Bridge brauchen ein gemeinsames erreichbares Netz. Die Gerätesuche verwendet mDNS, die Zeitsynchronisation PTP über UDP 319 und 320. Ein anderer Dienst auf diesen Ports kann den Start verhindern. Beim Radio kommt SSDP für die Gerätesuche hinzu.
 - Für den ersten Build werden Quellpakete und Abhängigkeiten aus dem Internet geladen. Plane dafür Zeit und freien Speicher ein.
 
 Installiere die App über das in Home Assistant hinzugefügte Repository. **Lass sie bis nach Schritt 3 gestoppt.** Wenn du eine ältere Installation übernimmst, lies zuerst den Abschnitt zur Sicherung.
 
-## 2. Zwei Eingänge in Music Assistant anlegen
+## Nur das Radio über die Bridge betreiben
+
+Wenn dein erster Lautsprecher selbst AirPlay empfängt, schalte in der App-Konfiguration `echo_enabled` aus und starte die Bridge neu. Beende vorher die Wiedergabe über die Bridge. Der erste Eingang verschwindet aus der Bridge und dem AirPlay-Menü. Andere Geräte, die der Sender direkt erreicht, bleiben unabhängig.
+
+- Bei bestehenden Installationen ist `echo_enabled` standardmäßig eingeschaltet. Schaltest du den Eingang aus, bleiben seine bisherigen Werte für eine Rückkehr lokal gespeichert. Die Bridge verbindet sich dann ausschließlich mit den aktiven Ausgängen. Der gespeicherte Direktstart für das Radio bleibt bei unveränderter Zuordnung, Serverkennung, Audioformat und Vorlauf erhalten.
+- Bei einer neuen Installation mit ausgeschaltetem Eingang brauchst du in den Schritten 2 bis 4 nur den Player und den VBAN-Eingang für `radio`. Lass den Konfigurationsblock `echo` mit seinen Vorgaben stehen. Für direkten Sendspin-Betrieb richte das Radio wie in Schritt 5 ein, überspringe die Kopplung des Sendspin-Lautsprechers und starte den Direkt-Test. Prüfe den Empfang und speichere den Direktstart.
+- Prüfe nach einem Wechsel, welcher Weg unter „Sendspin direkt“ aktiv ist. Nach dem Speichern eines neuen Einzelprofils musst du beim Wechsel zurück zu zwei Eingängen den Direktstart für beide erneut bestätigen.
+
+## 2. Eingänge in Music Assistant anlegen
 
 Prüfe zunächst, ob beide Geräte jeweils allein Musik aus Music Assistant wiedergeben. Löse für den Funktionstest vorhandene Lautsprechergruppen auf.
 
@@ -42,7 +50,7 @@ Beide Namen, Entitäten und Anbieter müssen sich jeweils unterscheiden. Lass `b
 3. Wähle anschließend beide Eingänge gemeinsam aus. Schalte bei Bedarf einen nativen AirPlay-Empfänger wie ein MacBook als Referenz hinzu. Ein Gerät mit eigenem AirPlay-Empfang braucht keinen zusätzlichen Eingang in der Bridge.
 4. Aktiviere den Start beim Hochfahren erst nach erfolgreichem Einzeltest.
 
-Über **Gerät hinzufügen** kannst du weitere in Music Assistant verfügbare Player auswählen. Für diese stellt die Bridge zeitweise einen lokalen WAV-Stream bereit. Der Audioweg unterscheidet sich von den beiden VBAN-Eingängen. Prüfe jeden Player einzeln. Die beiden Basiseingänge bleiben erforderlich.
+Über **Gerät hinzufügen** kannst du weitere in Music Assistant verfügbare Player auswählen. Für diese stellt die Bridge zeitweise einen lokalen WAV-Stream bereit. Der Audioweg unterscheidet sich von den beiden VBAN-Eingängen. Prüfe jeden Player einzeln. Der Basiseingang `radio` bleibt erforderlich.
 
 ## 4. Laufzeit vergleichen
 
@@ -54,7 +62,7 @@ Der angezeigte **Takt** beschreibt die Verarbeitung in der Bridge. Geräteintern
 
 ## 5. Optionales Geräteprofil für Sendspin direkt
 
-Für diesen Weg brauchst du **beide** folgenden Geräte. Andere Kombinationen können weiterhin über Music Assistant funktionieren.
+Das Direktprofil unterstützt das Radio allein oder zusammen mit einem gekoppelten Sendspin-Lautsprecher. Die Hinweise zum Echo gelten nur bei aktiviertem Eingang `echo`.
 
 - Am Eingang `echo` einen HassMic-Player mit Sendspin, erreichbarem Sendspin-Dienst und unterstützter Kopplung. Ein normaler Echo Dot mit unveränderter Hersteller-Firmware reicht dafür nicht aus.
 - Am Eingang `radio` ein kompatibles TechniSat DIGITRADIO 580 mit UPnP-AVTransport und L16-Wiedergabe bei 48 kHz in Stereo. Die Bridge prüft das Modell und die Gerätekennung. Sie erwartet den von Music Assistant erzeugten Entitätsnamen mit dem Modellpräfix und zwölf hexadezimalen Zeichen am Ende. Eine umbenannte Entität kann diese Prüfung verhindern.
@@ -68,7 +76,7 @@ Für diesen Weg brauchst du **beide** folgenden Geräte. Andere Kombinationen k�
 
 Dieser erste Dauerbetrieb betrifft den **Radioplayer in Music Assistant**. Erst der nächste Schritt richtet den eigenen Sendspin-Server der Bridge ein.
 
-### Sendspin-Player einmalig zuordnen
+### Sendspin-Player einmalig zuordnen (nur bei aktiviertem Echo-Eingang)
 
 Für die Erstzuordnung gibt es noch keinen Schalter im Panel. Du benötigst den **Instanznamen des mDNS-Dienstes** vom Typ `_sendspin._tcp` ohne Dienstsuffix und die **öffentliche Sendspin-Clientkennung** desselben Players. Prüfe die Instanz mit einem mDNS-Browser und die Kennung anhand der Geräte- oder Sendspin-Diagnose. Die Kennung besteht aus 43 Zeichen. Wenn du sie nicht eindeutig verifizieren kannst, bleibe beim Betrieb über Music Assistant.
 

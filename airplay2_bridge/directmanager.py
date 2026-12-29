@@ -1,4 +1,4 @@
-"""Supervisor-only opt-in for two independent, clocked Sendspin sessions."""
+"""Supervisor-only opt-in for independent, clocked Sendspin sessions."""
 import asyncio
 import contextlib
 import json
@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from zeroconf.asyncio import AsyncServiceInfo
 from zeroconf import IPVersion
 from aiosendspin.server import SendspinServer
-from aiosendspin.noise.trust_store import FileServerPairingStore
+from aiosendspin.noise.trust_store import FileServerPairingStore, InMemoryServerPairingStore
 from directnetwork import LOOPBACK
 from directecho import connect_echo, PairRequired
 from directradio import DirectRadio
@@ -44,6 +44,8 @@ def binding(data):
 class DirectManager:
     def __init__(self, runtime, store, ip, folder=Path("/data/direct-sendspin")):
         self.runtime, self.store, self.ip, self.folder = runtime, store, ip, folder
+        self.echo_enabled = "echo" in store.devices
+        self.keys = KEYS if self.echo_enabled else ("radio",)
         self.active = self.busy = self.needs_pairing = False
         self.preferred = False
         self.default_profile = None
@@ -53,7 +55,7 @@ class DirectManager:
         self.echo = self.radio = self.server = self.runner = self.job = None
         self.endpoint = None
         self.pinned = None
-        if folder.exists():
+        if self.echo_enabled and folder.exists():
             try:
                 _private_folder(folder)
                 self.pinned = binding(json.loads(_private_bytes(folder/"echo.json", 512)))
@@ -65,23 +67,38 @@ class DirectManager:
             try:
                 _private_folder(folder)
                 saved = json.loads(_private_bytes(self.default, 2048))
-                if (not self._available() or not isinstance(saved,dict)
+                if (not self._available() or not isinstance(saved, dict)
                         or type(saved.get("version")) is not int
-                        or type(saved.get("delay_ms")) is not int
-                        or saved != self._profile()):
+                        or type(saved.get("delay_ms")) is not int):
+                    raise ValueError
+                if not self.echo_enabled and saved["version"] == 1:
+                    # Preserve the dual profile on disk for rollback. Never load
+                    # the Echo credentials or subscribe to its former HA entity.
+                    binding(saved.pop("echo"))
+                    entities = saved["entities"]
+                    if (not isinstance(entities, list) or len(entities) != 3
+                            or not isinstance(entities[0], str)
+                            or not re.fullmatch(r"media_player\.[a-z0-9_]+", entities[0])
+                            or entities[0] in entities[1:]):
+                        raise ValueError
+                    saved.update(version=2, entities=entities[1:])
+                if saved != self._profile():
                     raise ValueError
                 self.default_profile = saved
                 self.preferred = True
-            except (ValueError, KeyError, OSError, RecursionError):
+            except (ValueError, KeyError, OSError, RecursionError, Problem):
                 self.error = "Direktstart aus. Bitte die Zuordnung und das gespeicherte Profil prüfen."
 
     def entities(self):
-        return (*(self.store.devices[k]["entity"] for k in KEYS), self.runtime.home.sendspin_entity)
+        return (*(self.store.devices[k]["entity"] for k in self.keys), self.runtime.home.sendspin_entity)
 
     def _profile(self):
         c = self.runtime.companion
-        return dict(version=1, echo=self.pinned, server=stored_identity(self.folder, create=False).peer_id,
-                    entities=list(self.entities()), delay_ms=c.base_ms, codec=c.codec)
+        profile = dict(version=2, server=stored_identity(self.folder, create=False).peer_id,
+                       entities=list(self.entities()), delay_ms=c.base_ms, codec=c.codec)
+        if self.echo_enabled:
+            profile.update(version=1, echo=self.pinned)
+        return profile
 
     def _save_default(self, enabled):
         try:
@@ -145,7 +162,7 @@ class DirectManager:
     def _idle(self, *, automatic=False):
         if not self.active and not self._sources_free(automatic=automatic):
             return False
-        for k in KEYS:
+        for k in self.keys:
             room = self.runtime.rooms.get(k)
             if not room or room.wanted or room.rx.active or room.closing:
                 return False
@@ -160,7 +177,8 @@ class DirectManager:
 
     def _available(self):
         c = self.runtime.companion
-        return bool(self.pinned and self.runtime.blockaudio and c and c.direct and c.persistent
+        return bool((not self.echo_enabled or self.pinned)
+                    and self.runtime.blockaudio and c and c.direct and c.persistent
                     and c.codec == "l16" and c.delay_ms == c.base_ms
                     and (not self.preferred or (self.default_profile["delay_ms"] == c.base_ms
                          and self.default_profile["entities"] == list(self.entities()))))
@@ -179,9 +197,10 @@ class DirectManager:
                 return "Spielt direkt" if room.snapshot()["route_ready"] else "Wartet auf Ausgabe"
             return "Gekoppelt" if key == "echo" else "Bereit über DLNA"
         return dict(active=self.active, available=self._available(), busy=self.busy,
-                    preferred=self.preferred, ma_offsets={k:self.store.devices[k]["latency_ms"] for k in KEYS},
+                    preferred=self.preferred, ma_offsets={k:self.store.devices[k]["latency_ms"] for k in self.keys},
                     remaining_s=max(0,int(self.deadline-time.monotonic())), error=self.error,
-                    needs_pairing=self.needs_pairing, echo=text("echo"), radio=text("radio"),
+                    needs_pairing=self.needs_pairing, echo_enabled=self.echo_enabled,
+                    echo=text("echo") if self.echo_enabled else None, radio=text("radio"),
                     authenticated=bool(self.echo and self.echo.is_paired and self.echo.is_connected),
                     dlna=self.radio.stats() if self.radio else None)
 
@@ -191,17 +210,21 @@ class DirectManager:
         if (type(data.get("revision")) is not int or data["revision"]!=self.store.revision
                 or self.busy or self.runtime.lock.locked()):
             raise Problem("Einstellungen werden aktualisiert. Bitte kurz warten.",409)
+        if not self.echo_enabled and action in ("bind", "pair"):
+            raise Problem("Der Echo-Eingang ist deaktiviert.",409)
         if action=="bind" and not self.active and set(data) == standard | {"service","client_id"}:
             if not self._idle():
                 raise Problem("Bitte zuerst beide AirPlay-Eingänge freigeben.",409)
             self._bind({k:data[k] for k in ("service","client_id")})
             return dict(ok=True)
         if action == "prefer" and set(data) == standard:
-            if (not self.active or not self._available() or not self.echo or not self.echo.is_paired
-                    or not self.echo.is_connected or not self.echo.available or not self.radio
+            if (not self.active or not self._available()
+                    or (self.echo_enabled and (not self.echo or not self.echo.is_paired
+                        or not self.echo.is_connected or not self.echo.available))
+                    or not self.radio
                     or not self.radio.stats()["synced"] or not self.radio.stats()["connected"]
-                    or any(k not in self.runtime.rooms for k in KEYS)):
-                raise Problem("Bitte zuerst beide direkten Ausgänge verbinden.",409)
+                    or any(k not in self.runtime.rooms for k in self.keys)):
+                raise Problem("Bitte zuerst alle direkten Ausgänge verbinden.",409)
             self._save_default(True)
             LOG.info("Sendspin direkt als Standard gespeichert")
             return dict(ok=True)
@@ -217,7 +240,7 @@ class DirectManager:
         if self.active != (action=="stop") or (not self.active and not self._available()):
             raise Problem("Sendspin direkt nicht verfügbar. Bitte den Zustand prüfen.",409)
         if not self._idle():
-            raise Problem("Bitte Echo und Radio in AirPlay abwählen und beide Player freigeben.",409)
+            raise Problem("Bitte die Bridge-Eingänge in AirPlay abwählen und die Player freigeben.",409)
         self.busy = True
         self.error = ""
         self.job = asyncio.create_task(self._switch(action, data.get("token")))
@@ -263,11 +286,16 @@ class DirectManager:
         return f"ws://{ip}:{info.port}/sendspin"
 
     async def _connect(self, token, *, automatic=False):
-        url = await self._url()
-        pairings = await FileServerPairingStore.open(self.folder/"pairings.json")
-        if automatic and (not self._available() or self._profile() != self.default_profile
-                          or await pairings.record_by_client_id(self.pinned["client_id"]) is None):
-            raise PairRequired()
+        if automatic and (not self._available() or self._profile() != self.default_profile):
+            raise Problem("Direktprofil geändert. Bitte die Zuordnung prüfen.",409)
+        if self.echo_enabled:
+            url = await self._url()
+            pairings = await FileServerPairingStore.open(self.folder/"pairings.json")
+            if automatic and await pairings.record_by_client_id(self.pinned["client_id"]) is None:
+                raise PairRequired()
+        else:
+            # Only the ephemeral radio client on loopback may connect.
+            pairings = InMemoryServerPairingStore()
         identity = stored_identity(self.folder, create=not automatic)
         self.server = SendspinServer(asyncio.get_running_loop(), identity,
                                      "AirPlay Bridge Direkt", pairing_store=pairings)
@@ -290,9 +318,12 @@ class DirectManager:
                     break
                 await asyncio.sleep(.025)
         self.peers["radio"] = p
-        self.endpoint = url
         if not self._sources_free(automatic=automatic, physical_only=True):
             raise Problem(WAITING,409)
+        if not self.echo_enabled:
+            LOG.info("Sendspin direkt: radio local, %d ms", c.delay_ms)
+            return
+        self.endpoint = url
         self.echo = await connect_echo(self.server, url, self.pinned["client_id"], self.runtime.home,
                                        token, automatic=automatic)
         if not self.echo.is_paired or self.echo.group is p.group:
@@ -320,12 +351,12 @@ class DirectManager:
         self.echo = self.radio = self.server = self.runner = self.endpoint = None
 
     async def _restore(self):
-        for k in KEYS:
+        for k in self.keys:
             await self.runtime.close_room(k)
         self.active = False
         self.deadline = 0.
         await self._release()
-        for k in KEYS:
+        for k in self.keys:
             await self.runtime.retry(k,self.store.devices[k],self.store.settings)
         self.runtime.companion.resume()
         LOG.info("Sendspin direkt beendet. Gespeicherte Ausgänge wieder aktiv.")
@@ -357,13 +388,13 @@ class DirectManager:
                 try:
                     async with asyncio.timeout(55):
                         if not boot:
-                            for k in KEYS:
+                            for k in self.keys:
                                 room = self.runtime.rooms[k]
                                 if (room.wanted or room.rx.active or room.closing or
                                         not self._sources_free(automatic=automatic)):
                                     # The other input may have started while we
                                     # closed the first one. Leave it untouched.
-                                    for key in KEYS:
+                                    for key in self.keys:
                                         if key not in self.runtime.rooms:
                                             await self.runtime.retry(key,self.store.devices[key],self.store.settings)
                                     self.error = WAITING
@@ -374,7 +405,7 @@ class DirectManager:
                         self.active = True
                         self.error = ""
                         self.deadline = 0. if self.preferred else time.monotonic()+TIMEOUT
-                        for k in KEYS:
+                        for k in self.keys:
                             await self.runtime.open_room(k,self.store.devices[k],self.store.settings,probe=True)
                 except asyncio.CancelledError:
                     raise
@@ -389,7 +420,7 @@ class DirectManager:
                         self.error = "Direktstart fehlgeschlagen. Die bisherigen Ausgänge bleiben verfügbar."
                     self.retry_after = time.monotonic()+90
                     if boot:
-                        for k in KEYS:
+                        for k in self.keys:
                             await self.runtime.close_room(k)
                         self.active = False
                         await self._release()
@@ -418,7 +449,7 @@ class DirectManager:
             self.job.cancel()
             await asyncio.gather(self.job,return_exceptions=True)
         if self.active:
-            for k in KEYS:
+            for k in self.keys:
                 await self.runtime.close_room(k)
             self.active = False
         await self._release()
