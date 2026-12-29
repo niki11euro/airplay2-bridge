@@ -750,6 +750,29 @@ class Runtime:
                     await self.retry(key,cfg,store.settings)
 
 
+def cleanup_retired_input(options, store):
+    """Run only before any Sendspin store is opened, with explicit opt-in."""
+    if options.get("forget_echo") is not True:
+        return
+    echo = options.get("echo", {})
+    if (options.get("echo_enabled") is not False or "echo" in store.devices
+            or options.get("migrate_once") or echo.get("entity") != "" or echo.get("provider") != ""):
+        LOG.warning("Skipped cleanup: disable the first input and clear its assignments first.")
+        return
+    try:
+        from directmanager import forget_echo
+        removed = forget_echo()
+        if "echo" in store.inactive:
+            store.inactive.pop("echo")
+            store.baseline_changed = True
+        store.reconcile()
+    except (ImportError, ValueError, OSError):
+        LOG.warning("First input cleanup incomplete. Check the saved profile and file permissions.")
+        return
+    LOG.info("First input cleanup complete. Binding %s. Turn off forget_echo.",
+             "removed" if removed else "already absent")
+
+
 async def operate(stop, token, options):
     ip = lan_address()
     network = await asyncio.to_thread(supervisor_network)
@@ -758,12 +781,14 @@ async def operate(stop, token, options):
     store = Store(options)
     if any(d["entity"] == home.sendspin_entity for d in store.devices.values()):
         raise ValueError("Virtual player must not be a configured AirPlay destination")
+    cleanup_retired_input(options, store)
     try:
         store.reconcile()
     except OSError:
         LOG.warning("Could not save changed Supervisor defaults. Active settings retained.")
     models = advertised_models(options)
-    LOG.info("Echo icon mode: %s", "HomePod mini" if models else "default")
+    if "echo" in store.devices:
+        LOG.info("Echo icon mode: %s", "HomePod mini" if models else "default")
     LOG.info("FIFO correction %s, diagnostics %s, adaptive timing %s, devices %d",
              store.settings["buffer_correction"],store.settings["buffer_diagnostics"],
              store.settings["adaptive_timing"],len(store.devices))

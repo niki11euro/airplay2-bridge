@@ -13,7 +13,7 @@ from aiohttp import web, ClientSession, ClientTimeout
 from controls import SENDSPIN_ENTITY
 
 LOG = logging.getLogger("bridge.ui")
-VERSION = "2.9.2"
+VERSION = "2.9.3"
 AUDITION_TTL = 30 * 60
 # Temporary PCM delay -> maximum absolute residual for a regular match.
 # Applying a correction still requires the separate fine-adjustment checks.

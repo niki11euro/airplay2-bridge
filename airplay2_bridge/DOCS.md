@@ -17,6 +17,16 @@ Wenn dein erster Lautsprecher selbst AirPlay empfängt, schalte in der App-Konfi
 - Bei einer neuen Installation mit ausgeschaltetem Eingang brauchst du in den Schritten 2 bis 4 nur den Player und den VBAN-Eingang für `radio`. Lass den Konfigurationsblock `echo` mit seinen Vorgaben stehen. Für direkten Sendspin-Betrieb richte das Radio wie in Schritt 5 ein, überspringe die Kopplung des Sendspin-Lautsprechers und starte den Direkt-Test. Prüfe den Empfang und speichere den Direktstart.
 - Prüfe nach einem Wechsel, welcher Weg unter „Sendspin direkt“ aktiv ist. Nach dem Speichern eines neuen Einzelprofils musst du beim Wechsel zurück zu zwei Eingängen den Direktstart für beide erneut bestätigen.
 
+### Ersten Eingang endgültig entfernen
+
+Die Option `forget_echo` bleibt normalerweise aus. Sie löscht beim Start die gespeicherte Zuordnung zum ersten Sendspin-Lautsprecher, dessen Kopplungsdaten und seine Werte aus der Bedienoberfläche. Sichere die App vorher. Für eine spätere Rückkehr musst du den Lautsprecher erneut koppeln.
+
+1. Beende die Wiedergabe. Schalte `echo_enabled` aus und starte die App neu. Prüfe den Radio-Direktbetrieb. Bei einem gespeicherten alten Zweierprofil wechsle im Leerlauf zu Music Assistant, starte den Direkt-Test für das Radio und speichere den Direktstart erneut. Ein noch vorhandenes Zweierprofil verhindert das Löschen.
+2. Setze im Block `echo` den Namen auf „Lautsprecher 1“, die Latenz auf 0 und die Felder `entity` und `provider` auf leere Zeichenketten. Lass `migrate_once` ausgeschaltet. Aktiviere `forget_echo` und starte die App neu.
+3. Kontrolliere die Meldung „First input cleanup complete“ im Protokoll und den Direktstart des Radios. Schalte `forget_echo` anschließend wieder aus. Die Option wirkt nur beim Start. Andere Kopplungen und der Radio-Vorlauf bleiben erhalten.
+
+Im Radio-Einzelbetrieb darf der virtuelle Music-Assistant-Player beim Direktstart fehlen. Die Bridge prüft weiterhin den physischen Player und dessen DLNA-Status. Vorhandene aktive oder gruppierte Player verhindern eine Übernahme.
+
 ## 2. Eingänge in Music Assistant anlegen
 
 Prüfe zunächst, ob beide Geräte jeweils allein Musik aus Music Assistant wiedergeben. Löse für den Funktionstest vorhandene Lautsprechergruppen auf.

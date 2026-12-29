@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from bridge import advertised_models, settings
+from bridge import advertised_models, cleanup_retired_input, settings
 from panel import Store, enabled_inputs
 
 
@@ -17,6 +17,39 @@ def options():
 
 
 class InputSelection(unittest.TestCase):
+    def test_forget_requires_explicit_opt_in_and_empty_assignments(self):
+        opts = options()
+        empty = dict(opts["echo"], entity="", provider="")
+        one = dict(opts, echo=empty, echo_enabled=False, forget_echo=True)
+        with TemporaryDirectory() as tmp, patch("directmanager.forget_echo") as erase:
+            path = Path(tmp) / "bridge.json"
+            for attempt in (opts, dict(one, forget_echo=False), dict(one, forget_echo="true"),
+                            dict(one, echo_enabled=True, echo=opts["echo"]),
+                            dict(one, echo=opts["echo"]), dict(one, migrate_once=True)):
+                cleanup_retired_input(attempt, Store(attempt, path))
+            erase.assert_not_called()
+            self.assertFalse(path.exists())
+
+    def test_forget_clears_only_the_disabled_override_and_is_idempotent(self):
+        opts = options()
+        one = dict(opts, echo=dict(opts["echo"], entity="", provider=""),
+                   echo_enabled=False, forget_echo=True)
+        with TemporaryDirectory() as tmp, patch("directmanager.forget_echo", return_value=True) as erase:
+            path = Path(tmp) / "bridge.json"
+            both = Store(opts, path)
+            both.devices["echo"]["name"] = "Retired"
+            both.devices["radio"]["latency_ms"] = -67
+            both.save(both.devices, both.settings)
+            cleanup_retired_input(one, Store(one, path))
+            erase.assert_called_once_with()
+            first = path.read_bytes()
+            self.assertNotIn("echo", json.loads(first)["devices"])
+            self.assertNotIn(b"Retired", first)
+            self.assertEqual(Store(one, path).devices["radio"]["latency_ms"], -67)
+            erase.return_value = False
+            cleanup_retired_input(one, Store(one, path))
+            self.assertEqual(path.read_bytes(), first)
+
     def test_default_and_strict_opt_out(self):
         opts = options()
         self.assertEqual(enabled_inputs(opts), ("echo", "radio"))

@@ -1,6 +1,6 @@
 name: AirPlay 2 Bridge
 slug: airplay2_bridge
-version: "2.9.2"
+version: "2.9.3"
 description: AirPlay 2 für Music Assistant mit Geräteverwaltung und akustischer Einmessung.
 arch: [aarch64]
 startup: application
@@ -20,6 +20,7 @@ options:
   migrate_once: false
   blockaudio: true
   echo_enabled: true
+  forget_echo: false
   echo_homepod_mini: false
   sendspin_entity: ""
   buffer_correction: true
@@ -38,6 +39,7 @@ schema:
   migrate_once: bool?
   blockaudio: bool?
   echo_enabled: bool?
+  forget_echo: bool?
   echo_homepod_mini: bool?
   sendspin_entity: str?
   buffer_correction: bool?

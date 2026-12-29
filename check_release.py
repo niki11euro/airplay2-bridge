@@ -59,7 +59,8 @@ def main():
         failed.append("Inconsistent release version")
     if (config.count('    entity: ""') != 2 or config.count('    provider: ""') != 2
             or config.count("    latency_ms: 0") != 2 or '  sendspin_entity: ""' not in config
-            or '  migrate_once: false' not in config or "repository.yaml" not in files):
+            or '  migrate_once: false' not in config or '  forget_echo: false' not in config
+            or '  echo_enabled: true' not in config or "repository.yaml" not in files):
         failed.append("Check app defaults or repository descriptor")
     for line in files[APP+"Dockerfile"].splitlines():
         if line.startswith("COPY ") and "--from=" not in line:

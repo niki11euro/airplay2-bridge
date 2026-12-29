@@ -1,5 +1,10 @@
 # Änderungen
 
+## 2.9.3
+
+- Der Radio-Direktstart funktioniert auch nach dem Entfernen des virtuellen Testplayers. Ein belegtes, gruppiertes oder fehlendes physisches Radio bleibt geschützt.
+- Die neue Option `forget_echo` entfernt bei einem stillgelegten Eingang auf ausdrücklichen Wunsch dessen lokale Kopplung und gespeicherte Bedienwerte. Sie ist standardmäßig aus.
+
 ## 2.9.2
 
 - Mit `echo_enabled` lässt sich der erste AirPlay-Eingang deaktivieren. Die Standardkonfiguration bleibt bei zwei Eingängen.

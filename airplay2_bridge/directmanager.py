@@ -6,6 +6,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import time
 import tempfile
 
@@ -20,6 +21,7 @@ from directecho import connect_echo, PairRequired
 from directradio import DirectRadio
 from experimental.companion import stored_identity, _private_folder, _private_bytes, _sync_folder
 from experimental.dlna_control import _validate
+import migration
 from panel import Problem
 
 LOG = logging.getLogger("bridge.direct")
@@ -39,6 +41,93 @@ def binding(data):
             or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", data["client_id"])):
         raise Problem("Empfängerkennung ungültig.")
     return data
+
+
+def _read_private_object(parent, name):
+    """Use the same file ownership, size and link checks as the initial import."""
+    def unique(items):
+        obj = dict(items)
+        if len(obj) != len(items):
+            raise ValueError
+        return obj
+
+    try:
+        raw, info = migration._read(parent, name, migration.LIMITS["direct-sendspin/" + name])
+    except FileNotFoundError:
+        return None, None
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        if not isinstance(data, dict):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid private state") from None
+    return data, info
+
+
+def forget_echo(folder=Path("/data/direct-sendspin")):
+    """Opt-in startup cleanup, before any service opens the pairing store.
+
+    Commit the record removal before dropping the pin. After an interruption,
+    a remaining pin still identifies the client and the operation can resume.
+    """
+    with contextlib.ExitStack() as stack:
+        try:
+            parent = migration._directory(stack, folder)
+        except FileNotFoundError:
+            return False
+        profile, _ = _read_private_object(parent, "default.json")
+        if profile is not None and (type(profile.get("version")) is not int
+                                    or profile["version"] != 2 or "echo" in profile):
+            raise ValueError("A radio-only profile is required")
+        pin, pin_stat = _read_private_object(parent, "echo.json")
+        if pin is None:
+            return False
+        try:
+            client_id = binding(pin)["client_id"]
+        except Problem:
+            raise ValueError("Invalid receiver binding") from None
+
+        # All three SDK tables are keyed by client ID. Keep every other client.
+        pairings, original = _read_private_object(parent, "pairings.json")
+        if pairings is not None:
+            records = pairings.get("records")
+            if not isinstance(records, dict) or any(
+                not isinstance(record, dict) or record.get("client_id") != key
+                for key, record in records.items()
+            ):
+                raise ValueError("Ambiguous pairing records")
+            tables = [records]
+            for name in ("staged_pairing_psks", "trusted_unpaired_clients"):
+                table = pairings.get(name, {})
+                if not isinstance(table, dict):
+                    raise ValueError("Invalid pairing table")
+                if client_id in table:
+                    value = table[client_id]
+                    if not isinstance(value, dict) or value.get("client_id", client_id) != client_id:
+                        raise ValueError("Ambiguous pairing entry")
+                tables.append(table)
+            if any(client_id in table for table in tables):
+                for table in tables:
+                    table.pop(client_id, None)
+                try:
+                    body = json.dumps(pairings, separators=(",", ":"), ensure_ascii=False,
+                                      allow_nan=False).encode("utf-8")
+                except (ValueError, RecursionError):
+                    raise ValueError("Invalid pairing store") from None
+                if len(body) > migration.LIMITS["direct-sendspin/pairings.json"]:
+                    raise ValueError("Oversized pairing store")
+                temp = ".pairings-" + secrets.token_hex(12)
+                with contextlib.ExitStack() as undo:
+                    migration._write(parent, temp, body, undo)
+                    for name, info in (("pairings.json", original), ("echo.json", pin_stat)):
+                        if not os.path.samestat(info, os.stat(name, dir_fd=parent, follow_symlinks=False)):
+                            raise ValueError("Private state changed")
+                    os.replace(temp, "pairings.json", src_dir_fd=parent, dst_dir_fd=parent)
+                    undo.pop_all()
+                os.fsync(parent)
+        migration._remove(parent, "echo.json", pin_stat)
+        os.fsync(parent)
+        return True
 
 
 class DirectManager:
@@ -151,6 +240,9 @@ class DirectManager:
         for entity in self.entities():
             virtual = entity == home.sendspin_entity
             if virtual and physical_only:
+                continue
+            if virtual and not self.echo_enabled and home.ready.is_set() and entity not in home.states:
+                # The MA fallback may never have registered on a radio-only installation.
                 continue
             data = home.states.get(entity, {})
             if data.get("s") not in FREE and not (virtual and data.get("s") == "unavailable"):
